@@ -39,23 +39,25 @@ async function request(path, { method = 'GET', body } = {}) {
 }
 
 export const api = {
-  // Métodos genéricos para products.js
   get: (path) => request(path),
   post: (path, body) => request(path, { method: 'POST', body }),
   put: (path, body) => request(path, { method: 'PUT', body }),
   delete: (path) => request(path, { method: 'DELETE' }),
+  patch: (path, body) => request(path, { method: 'PATCH', body }),
 
-  // Auth (desactivado por ahora en backend, pero lo dejamos por si acaso)
   login: (payload) => request('/auth/login', { method: 'POST', body: payload }),
   logout: () => request('/auth/logout', { method: 'POST' }),
   me: () => request('/auth/me'),
 
-  // Productos específicos (por si los usas en otro lado)
   products: () => request('/products'),
   product: (id) => request(`/products/${id}`),
   createProduct: (payload) => request('/products', { method: 'POST', body: payload }),
   updateProduct: (id, payload) => request(`/products/${id}`, { method: 'PUT', body: payload }),
   deleteProduct: (id) => request(`/products/${id}`, { method: 'DELETE' }),
+  
+  // NUEVO: Obtener categorías
+  categories: () => request('/categories'), 
+  
   decreaseStock: (id, quantity) => request(`/products/${id}/decrease`, { method: 'PATCH', body: { quantity } }),
 };
 

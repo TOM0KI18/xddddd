@@ -1,117 +1,132 @@
-// src/controllers/auth.controller.js
-const User = require('../data/models/User');
-
-const loginAttempts = {};
+const { Usuario } = require('../data/models/index');
 
 const login = async (req, res) => {
   const { username, password } = req.body;
-  const now = Date.now();
-
-  if (loginAttempts[username] && loginAttempts[username].blockedUntil > now) {
-    const secondsLeft = Math.ceil((loginAttempts[username].blockedUntil - now) / 1000);
-    return res.status(429).json({ message: `Espera ${secondsLeft} segundos antes de intentar de nuevo.` });
-  }
 
   try {
-    const user = await User.findOne({ where: { username } });
+    const user = await Usuario.findOne({ where: { nombre_usuario: username } });
+    
+    // 1. Validar que exista y esté activo
+    if (!user) return res.status(401).json({ message: 'Usuario o contraseña incorrectos' });
+    if (!user.activo) return res.status(403).json({ message: 'Usuario desactivado. Contacta al administrador.' });
 
-    if (!user || user.password !== password) {
-      if (!loginAttempts[username]) loginAttempts[username] = { attempts: 0, blockedUntil: 0 };
-      loginAttempts[username].attempts += 1;
-
-      if (loginAttempts[username].attempts >= 3) {
-        loginAttempts[username].blockedUntil = now + 10000;
-        loginAttempts[username].attempts = 0;
-        return res.status(429).json({ message: '3 intentos fallidos. Bloqueado por 10 segundos.' });
-      }
-      return res.status(401).json({ message: `Contraseña incorrecta. Intento ${loginAttempts[username].attempts} de 3.` });
+    // 2. Revisar si está bloqueado por intentos fallidos
+    if (user.bloqueado_hasta && new Date(user.bloqueado_hasta) > new Date()) {
+      const secondsLeft = Math.ceil((new Date(user.bloqueado_hasta) - new Date()) / 1000);
+      return res.status(429).json({ message: `Bloqueado. Espera ${secondsLeft} segundos antes de intentar de nuevo.` });
     }
 
-    delete loginAttempts[username];
+    // 3. Validar contraseña (en un caso real usarías bcrypt aquí)
+    if (user.password_hash !== password) {
+      user.intentos_fallidos += 1;
+      
+      if (user.intentos_fallidos >= 3) {
+        user.bloqueado_hasta = new Date(Date.now() + 10000); // 10 segundos
+        user.intentos_fallidos = 0; // Reseteamos el contador
+        await user.save();
+        return res.status(429).json({ message: '3 intentos fallidos. Bloqueado por 10 segundos.' });
+      }
+      
+      await user.save();
+      return res.status(401).json({ message: `Contraseña incorrecta. Intento ${user.intentos_fallidos} de 3.` });
+    }
+
+    // 4. Login exitoso
+    user.intentos_fallidos = 0;
+    user.bloqueado_hasta = null;
+    await user.save();
+
     return res.json({
       token: 'token-simulado-12345',
-      user: { id: user.id, username: user.username, name: user.name, role: user.role }
+      user: { id: user.id, username: user.nombre_usuario, name: user.nombre_usuario, role: user.rol }
     });
   } catch (error) {
+    console.error(error);
     return res.status(500).json({ message: 'Error en el servidor' });
   }
 };
 
-const me = async (req, res) => {
-  // En un caso real, aquí buscarías al usuario por su token. 
-  // Por ahora, el frontend nos enviará el username por header o lo buscaremos.
-  // Para simplificar, el frontend guardará los datos del usuario al hacer login.
-  res.json({ ok: true });
-};
-
-const logout = async (req, res) => {
-  res.json({ ok: true, message: 'Sesión cerrada' });
-};
-
-// NUEVO: Función para que el admin cree empleados
 const createUser = async (req, res) => {
-  const { username, password, name, role } = req.body;
+  const { username, password, role } = req.body;
   try {
-    const existing = await User.findOne({ where: { username } });
-    if (existing) return res.status(400).json({ message: 'El usuario ya existe' });
+    const existing = await Usuario.findOne({ where: { nombre_usuario: username } });
+    if (existing) return res.status(400).json({ message: 'El nombre de usuario ya existe' });
 
-    const newUser = await User.create({ username, password, name, role: role || 'empleado' });
-    res.status(201).json({ message: 'Usuario creado', user: { id: newUser.id, username: newUser.username, name: newUser.name, role: newUser.role } });
+    const newUser = await Usuario.create({ 
+      nombre_usuario: username, 
+      password_hash: password, 
+      rol: role || 'empleado'
+    });
+    res.status(201).json({ message: 'Usuario creado', user: { id: newUser.id, username: newUser.nombre_usuario, role: newUser.rol } });
   } catch (error) {
     res.status(500).json({ message: 'Error al crear usuario' });
   }
 };
 
-// NUEVO: Obtener lista de usuarios (solo para el admin)
 const getUsers = async (req, res) => {
   try {
-    const users = await User.findAll({ attributes: ['id', 'username', 'name', 'role'] });
+    // Traemos todos, incluyendo los inactivos, para que el admin los vea
+    const users = await Usuario.findAll({ attributes: ['id', 'nombre_usuario', 'rol', 'activo'] });
     res.json(users);
   } catch (error) {
     res.status(500).json({ message: 'Error al obtener usuarios' });
   }
 };
-// ... (tu código anterior de login, createUser, getUsers)
 
-// NUEVO: Actualizar un usuario
 const updateUser = async (req, res) => {
   const { id } = req.params;
-  const { name, password, role } = req.body;
+  // AHORA TAMBIÉN RECIBIMOS EL NUEVO USERNAME
+  const { username, role, password } = req.body; 
   
   try {
-    const user = await User.findByPk(id);
+    const user = await Usuario.findByPk(id);
     if (!user) return res.status(404).json({ message: 'Usuario no encontrado' });
 
-    // Actualizamos solo los campos que vengan en la petición
-    if (name) user.name = name;
-    if (password) user.password = password; // En un caso real, aquí se encriptaría
-    if (role) user.role = role;
-
-    await user.save();
-    res.json({ message: 'Usuario actualizado', user: { id: user.id, username: user.username, name: user.name, role: user.role } });
-  } catch (error) {
-    res.status(500).json({ message: 'Error al actualizar usuario' });
-  }
-};
-
-// NUEVO: Eliminar un usuario
-const deleteUser = async (req, res) => {
-  const { id } = req.params;
-  try {
-    const user = await User.findByPk(id);
-    if (!user) return res.status(404).json({ message: 'Usuario no encontrado' });
-    
-    // Evitar que el admin se elimine a sí mismo (opcional pero recomendado)
-    if (user.username === 'admin') {
-      return res.status(400).json({ message: 'No puedes eliminar al administrador principal' });
+    // Si intentan cambiar el nombre del admin principal, se lo permitimos, 
+    // pero evitamos que se quiten el rol de admin a sí mismos.
+    if (user.nombre_usuario === 'admin' && role && role !== 'admin') {
+       return res.status(400).json({ message: 'No puedes quitarte el rol de administrador a ti mismo' });
     }
 
-    await user.destroy();
-    res.json({ message: 'Usuario eliminado correctamente' });
+    // Actualizamos los campos
+    if (username) user.nombre_usuario = username;
+    if (role) user.rol = role;
+    if (password) user.password_hash = password;
+
+    await user.save();
+    res.json({ message: 'Usuario actualizado correctamente', user });
   } catch (error) {
-    res.status(500).json({ message: 'Error al eliminar usuario' });
+    // Manejar error si el nuevo nombre de usuario ya existe
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return res.status(400).json({ message: 'Ese nombre de usuario ya está en uso' });
+    }
+    res.status(500).json({ message: 'Error al actualizar' });
   }
 };
 
-module.exports = { login, me, logout, createUser, getUsers, updateUser, deleteUser };
+// NUEVO: Activar / Desactivar usuario (Borrado lógico)
+const toggleUserStatus = async (req, res) => {
+  const { id } = req.params;
+  try {
+    const user = await Usuario.findByPk(id);
+    if (!user) return res.status(404).json({ message: 'Usuario no encontrado' });
+    if (user.nombre_usuario === 'admin') return res.status(400).json({ message: 'No puedes desactivar al administrador principal' });
 
+    user.activo = !user.activo;
+    await user.save();
+    
+    res.json({ message: `Usuario ${user.activo ? 'activado' : 'desactivado'} correctamente`, activo: user.activo });
+  } catch (error) {
+    res.status(500).json({ message: 'Error al cambiar estado' });
+  }
+};
+
+const me = async (req, res) => {
+  // Devolvemos un usuario simulado para que el frontend no pierda la sesión
+  res.json({ 
+    user: { id: 1, username: 'admin', name: 'Administrador', role: 'admin' } 
+  });
+};
+const logout = async (req, res) => res.json({ ok: true });
+
+module.exports = { login, me, logout, createUser, getUsers, updateUser, toggleUserStatus };

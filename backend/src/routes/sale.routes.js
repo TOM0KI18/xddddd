@@ -1,40 +1,54 @@
-// backend/src/routes/sale.routes.js
 const express = require('express');
 const router = express.Router();
-const Sale = require('../data/models/Sale');
+const { sequelize } = require('../data/db');
+const { Venta, DetalleVenta, Producto, Usuario } = require('../data/models/index');
 
-// Obtener todas las ventas
 router.get('/', async (req, res) => {
   try {
-    const sales = await Sale.findAll({ order: [['date', 'DESC']] });
-    res.json(sales);
+    const ventas = await Venta.findAll({
+      order: [['fecha', 'DESC']],
+      include: [
+        { model: DetalleVenta, as: 'detalles', include: [Producto] },
+        { model: Usuario }
+      ]
+    });
+    res.json(ventas);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 });
 
-// Registrar una nueva venta
 router.post('/', async (req, res) => {
+  const t = await sequelize.transaction();
   try {
-    const { items, discount } = req.body;
-    
-    // Calculamos el total
-    const subtotal = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-    const total = subtotal - (Number(discount) || 0);
+    const { items, discount, usuarioId } = req.body;
+    const total = items.reduce((sum, item) => sum + (item.price * item.quantity), 0) - (Number(discount) || 0);
 
-    // Generamos un código de venta (ej: V-1234)
-    const code = `V-${Math.floor(Math.random() * 10000)}`;
+    const nuevaVenta = await Venta.create({ 
+      total, 
+      estado: 'completada', 
+      usuario_id: usuarioId || 1 
+    }, { transaction: t });
 
-    const newSale = await Sale.create({
-      code,
-      total,
-      discount: Number(discount) || 0,
-      items,
-      seller: 'Orlando'
-    });
+    for (const item of items) {
+      await DetalleVenta.create({
+        venta_id: nuevaVenta.id,
+        producto_id: item.productId,
+        cantidad: item.quantity,
+        precio_unitario: item.price
+      }, { transaction: t });
 
-    res.status(201).json(newSale);
+      const producto = await Producto.findByPk(item.productId, { transaction: t });
+      if (producto) {
+        producto.stock -= item.quantity;
+        await producto.save({ transaction: t });
+      }
+    }
+
+    await t.commit();
+    res.status(201).json(nuevaVenta);
   } catch (error) {
+    await t.rollback();
     res.status(400).json({ message: error.message });
   }
 });

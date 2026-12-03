@@ -30,13 +30,13 @@ export default function Layout() {
   const [search, setSearch] = useState('');
 
   const title = TITLES[location.pathname] || 'Registrar venta';
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = user?.role === 'admin'; // Verificamos si es admin
 
   async function refreshBadge() {
     try {
       const data = await api.products(); 
       const list = Array.isArray(data) ? data : [];
-      const lowCount = list.filter(p => Number(p.stock) <= Number(p.min)).length;
+      const lowCount = list.filter(p => Number(p.stock) <= Number(p.stock_minimo)).length;
       setLowStockCount(lowCount);
     } catch {
       // Ignorar error del badge
@@ -75,7 +75,7 @@ export default function Layout() {
     navigate('/login', { replace: true, state: { notice: 'Sesión cerrada correctamente' } });
   }
 
-  // Aquí usamos IconInfo en lugar de IconUsers para evitar el error
+  // MENÚ DINÁMICO: Ocultamos Productos y Usuarios si no es Admin
   const navItems = [
     ...(isAdmin ? [{ to: '/productos', label: 'Productos', icon: IconBox }] : []),
     { to: '/ventas', label: 'Ventas', icon: IconCart },
@@ -108,9 +108,7 @@ export default function Layout() {
 
         <div className="nav-label">ATAJOS</div>
         <div className="tip-card">
-          <div className="tip-icon">
-            <IconInfo size={16} />
-          </div>
+          <div className="tip-icon"><IconInfo size={16} /></div>
           <strong>Consejo</strong>
           <p>Usa el buscador superior (Ctrl + K) para encontrar productos al instante.</p>
         </div>

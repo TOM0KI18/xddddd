@@ -9,11 +9,14 @@ import StockBajo from '../pages/StockBajo';
 import Usuarios from '../pages/Usuarios';
 import { useAuth } from '../context/AuthContext';
 
-// Componente para proteger rutas de Admin
+// Componente para proteger rutas exclusivas del Admin
 const AdminRoute = ({ children }) => {
   const { user, loading } = useAuth();
+  
   if (loading) return null;
+  // Si el usuario no es admin, lo mandamos a ventas
   if (user?.role !== 'admin') return <Navigate to="/ventas" replace />;
+  
   return children;
 };
 
@@ -28,7 +31,7 @@ export default function AppRoutes() {
           <Route path="/historial" element={<Historial />} />
           <Route path="/stock-bajo" element={<StockBajo />} />
           
-          {/* Rutas protegidas */}
+          {/* Rutas exclusivas del Admin */}
           <Route path="/productos" element={<AdminRoute><Productos /></AdminRoute>} />
           <Route path="/usuarios" element={<AdminRoute><Usuarios /></AdminRoute>} />
         </Route>

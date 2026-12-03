@@ -1,67 +1,42 @@
-// src/services/product.service.js
+const Producto = require('../data/models/Producto');
 const { Op } = require('sequelize');
-const Product = require('../data/models/Product');
-
-function notFound(msg) { const e = new Error(msg); e.status = 404; return e; }
-function conflict(msg) { const e = new Error(msg); e.status = 409; return e; }
 
 async function getProducts() {
-  return await Product.findAll({ order: [['createdAt', 'DESC']] });
+  return await Producto.findAll({ where: { activo: true }, order: [['id', 'DESC']] });
 }
 
 async function getProductById(id) {
-  const product = await Product.findByPk(id);
-  if (!product) throw notFound('Producto no encontrado');
+  const product = await Producto.findByPk(id);
+  if (!product) throw Object.assign(new Error('Producto no encontrado'), { status: 404 });
   return product;
 }
 
 async function createProduct(data) {
-  const sku = String(data.sku).trim().toUpperCase();
-  const duplicated = await Product.findOne({ where: { sku } });
-  if (duplicated) throw conflict(`El SKU "${sku}" ya existe`);
-
-  return await Product.create({
+  return await Producto.create({
     nombre: String(data.nombre).trim(),
-    sku,
     categoria: String(data.categoria).trim(),
     precio: Number(data.precio),
     stock: Number(data.stock),
-    min: Number(data.min)
+    stock_minimo: Number(data.stock_minimo || data.min)
   });
 }
 
 async function updateProduct(id, data) {
   const product = await getProductById(id);
-  const sku = String(data.sku).trim().toUpperCase();
-
-  const duplicated = await Product.findOne({
-    where: { sku, id: { [Op.ne]: id } }
-  });
-  if (duplicated) throw conflict(`El SKU "${sku}" ya existe en otro producto`);
-
   await product.update({
     nombre: String(data.nombre).trim(),
-    sku,
     categoria: String(data.categoria).trim(),
     precio: Number(data.precio),
     stock: Number(data.stock),
-    min: Number(data.min)
+    stock_minimo: Number(data.stock_minimo || data.min)
   });
-
   return product;
 }
 
 async function deleteProduct(id) {
   const product = await getProductById(id);
-  await product.destroy();
-  return { ok: true, message: 'Producto eliminado' };
-}
-
-async function restockProduct(id, quantity = 10) {
-  const product = await getProductById(id);
-  product.stock += Number(quantity);
-  await product.save();
-  return product;
+  await product.update({ activo: false }); // Borrado lógico
+  return { ok: true, message: 'Producto desactivado' };
 }
 
 async function decreaseStock(id, quantity) {
@@ -74,12 +49,4 @@ async function decreaseStock(id, quantity) {
   return product;
 }
 
-module.exports = {
-  getProducts,
-  getProductById,
-  createProduct,
-  updateProduct,
-  deleteProduct,
-  restockProduct,
-  decreaseStock
-};
+module.exports = { getProducts, createProduct, updateProduct, deleteProduct, decreaseStock };

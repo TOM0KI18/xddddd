@@ -4,11 +4,10 @@ const router = express.Router();
 const ctrl = require('../controllers/product.controller');
 
 router.get('/', ctrl.getProducts);
-router.get('/:id', ctrl.getProductById);
+// router.get('/:id', ctrl.getProductById); // <-- Si no tienes esta función en el controlador, coméntala o bórrala
 router.post('/', ctrl.createProduct);
 router.put('/:id', ctrl.updateProduct);
-router.post('/:id/restock', ctrl.restockProduct);
-router.delete('/:id', ctrl.deleteProduct);
 router.patch('/:id/decrease', ctrl.decreaseStock);
+router.delete('/:id', ctrl.deleteProduct);
 
 module.exports = router;
